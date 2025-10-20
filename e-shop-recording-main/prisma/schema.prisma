@@ -1,0 +1,163 @@
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// -------------------------------------------------------------
+// ENUMS
+// -------------------------------------------------------------
+
+enum Role {
+  USER
+  ADMIN
+}
+
+// -------------------------------------------------------------
+// MODELS (DB Tables)
+// -------------------------------------------------------------
+
+model Account {
+  id                String  @id @default(auto()) @map("_id") @db.ObjectId
+  userId            String  @db.ObjectId
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.String
+  access_token      String? @db.String
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.String
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model User {
+  id              String    @id @default(auto()) @map("_id") @db.ObjectId
+  name            String?
+  email           String?   @unique
+  emailVerified   DateTime?
+  image           String?
+  hashedPassword  String?
+  createdAt       DateTime  @default(now())
+  updateAt        DateTime  @updatedAt
+  role            Role      @default(USER)
+
+  accounts Account[]
+  orders   Order[]
+  reviews  Review[]
+}
+
+// --- ОБ'ЄДНАНА МОДЕЛЬ PRODUCT ---
+model Product {
+  id              String    @id @default(auto()) @map("_id") @db.ObjectId
+  // Уніфіковано: назви 'name' і 'title' об'єднані в 'name'
+  name            String
+  // Додано з другої моделі
+  slug            String?   @unique
+  // Об'єднано 'description'
+  description     String?
+  // Використовуємо Float для гнучкості. Якщо 'price' має бути Int (для копійок), змініть на Int
+  price           Float
+  brand           String?
+  category        String
+  // Уніфіковано: використовуються типи Image (вбудовані) та String[] (для рекомендаційної системи)
+  images          Image[] // Для детальних зображень (color, colorCode)
+  images_rec      String[] // Якщо потрібно для системи рекомендацій
+  
+  inStock         Boolean   @default(true) // Було Boolean/default(true)
+  stock           Int       @default(0) // Додано з другої моделі
+
+  reviews         Review[]
+  
+  // Додано з другої моделі
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  salesCount      Int       @default(0)
+}
+
+model Review {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId      String   @db.ObjectId
+  productId   String   @db.ObjectId
+  rating      Int
+  comment     String
+  createdDate DateTime @default(now())
+
+  product Product @relation(fields: [productId], references: [id])
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// --- ОБ'ЄДНАНА МОДЕЛЬ ORDER ---
+model Order {
+  id               String          @id @default(auto()) @map("_id") @db.ObjectId
+  userId           String?         @db.ObjectId // Дозволяємо String?, оскільки друга модель мала String?
+  
+  // Об'єднано поля продуктів
+  products         CartProductType[] // З першої моделі (якщо це список об'єктів для кошика)
+  items            OrderItem[]       // З другої моделі (для детального списку замовлення)
+  
+  // Уніфіковано суму: використовуємо 'total' Int з другої моделі (для збереження в копійках/центах)
+  // Якщо вам потрібна саме плаваюча точка, змініть на Float
+  total            Int             // Об'єднано 'amount' (Float) та 'total' (Int)
+  currency         String          @default("UAH")
+  status           String          @default("created") // Об'єднано 'status'
+  deliveryStatus   String?
+  
+  // Уніфіковано: 'createDate' та 'createdAt' об'єднано в 'createdAt'
+  createdAt        DateTime        @default(now())
+  
+  paymentIntentId  String?         @unique // Дозволяємо String?, щоб уникнути помилок, якщо поле може бути пустим.
+
+  address Address?
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// Допоміжна модель для деталей замовлення (з другої схеми)
+model OrderItem {
+  id          String  @id @default(auto()) @map("_id") @db.ObjectId
+  order       Order   @relation(fields: [orderId], references: [id])
+  orderId     String  @db.ObjectId
+  productId   String  @db.ObjectId
+  productName String
+  quantity    Int
+  unitPrice   Int
+}
+
+// -------------------------------------------------------------
+// EMBEDDED TYPES (Вбудовані типи)
+// -------------------------------------------------------------
+
+type CartProductType {
+  id          String
+  name        String
+  description String
+  category    String
+  brand       String
+  selectedImg Image
+  quantity    Int
+  price       Float
+}
+
+type Image {
+  color     String
+  colorCode String
+  image     String
+}
+
+type Address {
+  city        String
+  country     String
+  line1       String
+  line2       String?
+  postal_code String
+  state       String
+}
